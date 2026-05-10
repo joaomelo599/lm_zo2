@@ -2755,9 +2755,10 @@ function computeDriverAss(rows, cycleFilter) {
   return total > 0 ? matched/total : null;
 }
 
-function computeDescon(rows, cycleFilter) {
+function computeDescon(rows, cycleFilter, hubFilter) {
   let s = 0;
   for (const r of rows) {
+    if (hubFilter && !hubFilter(fv(r,'TIPO_DE_HUB'))) continue;
     if (cycleFilter && fv(r,'CICLO') !== cycleFilter) continue;
     const v = fn(r,'PACOTES_DESCONTEINERIZADOS');
     if (v !== null) s += v;
@@ -2847,58 +2848,64 @@ function renderMonTable() {
     return `<tr class="section-header"><td colspan="${MON_COLUMNS.length+1}">${text}</td></tr>`;
   }
 
+  // Helpers de filtro por projeto (hub)
+  const isSVCHub   = h => h === 'SVC';
+  const isNexDcHub = h => h === 'NEX' || h === 'DC';
+  const isXPTHub   = h => h === 'XPT';
+
   // ────── 0. VOLUME CARREGADO ──────
   rows += sectionHeader('Volume carregado');
-  const isSVC0 = h => h === 'SVC';
   rows += row('Volume — SVC (total dia)', true,
-    rs => computeVolume(rs, isSVC0, null), null, intMon, false);
+    rs => computeVolume(rs, isSVCHub, null), null, intMon, false);
   for (const c of MON_CYCLES) {
     rows += row('SVC · ' + c, false,
-      rs => computeVolume(rs, isSVC0, c), null, intMon, true);
+      rs => computeVolume(rs, isSVCHub, c), null, intMon, true);
   }
   // SD3 — apenas SFC2
   const sd3VolCols = new Set(['SFC2']);
   rows += row('SVC · SD3', false,
-    rs => computeVolume(rs, isSVC0, 'SD3'), null, intMon, true, sd3VolCols);
+    rs => computeVolume(rs, isSVCHub, 'SD3'), null, intMon, true, sd3VolCols);
   // SD2 — SFC2, SFC1·MSP5, SFC1·MSP7
   const sd2VolCols = new Set(['SFC2','SFC1-MSP5','SFC1-MSP7']);
   rows += row('SVC · SD2', false,
-    rs => computeVolume(rs, isSVC0, 'SD2'), null, intMon, true, sd2VolCols);
+    rs => computeVolume(rs, isSVCHub, 'SD2'), null, intMon, true, sd2VolCols);
+  // NEX+DC e XPT
+  rows += row('Volume — NEX + DC (total dia)', true,
+    rs => computeVolume(rs, isNexDcHub, null), null, intMon, false);
+  rows += row('Volume — XPT (total dia)', true,
+    rs => computeVolume(rs, isXPTHub, null), null, intMon, false);
 
   // ────── 1. DELIVERY SUCCESS ──────
   rows += sectionHeader('Delivery success');
 
   // SVC: total + por ciclo
-  const isSVC = h => h === 'SVC';
   rows += row('DS — SVC (total dia)', true,
-    rs => computeDS(rs, isSVC, null), clsDS, pctMon, false);
+    rs => computeDS(rs, isSVCHub, null), clsDS, pctMon, false);
   for (const c of MON_CYCLES) {
     rows += row('SVC · ' + c, false,
-      rs => computeDS(rs, isSVC, c), clsDS, pctMon, true);
+      rs => computeDS(rs, isSVCHub, c), clsDS, pctMon, true);
   }
   // SD2: aparece em SFC2 e SFC1 (MSP5/MSP7); demais SCs ficam vazios
   // SD3 antes de SD2 (ordem cronológica solicitada)
   // SD3: aparece apenas em SFC2
   const sd3Cols = new Set(['SFC2']);
   rows += row('SVC · SD3', false,
-    rs => computeDS(rs, isSVC, 'SD3'), clsDS, pctMon, true, sd3Cols);
+    rs => computeDS(rs, isSVCHub, 'SD3'), clsDS, pctMon, true, sd3Cols);
   // SD2: aparece em SFC2 e SFC1 (MSP5/MSP7); demais SCs ficam vazios
   const sd2Cols = new Set(['SFC2','SFC1-MSP5','SFC1-MSP7']);
   rows += row('SVC · SD2', false,
-    rs => computeDS(rs, isSVC, 'SD2'), clsDS, pctMon, true, sd2Cols);
+    rs => computeDS(rs, isSVCHub, 'SD2'), clsDS, pctMon, true, sd2Cols);
 
   // NEX+DC — apenas total do dia, sem abertura por ciclo
-  const isNexDc = h => h === 'NEX' || h === 'DC';
   rows += row('DS — NEX + DC (total dia)', true,
-    rs => computeDS(rs, isNexDc, null), clsDS, pctMon, false);
+    rs => computeDS(rs, isNexDcHub, null), clsDS, pctMon, false);
 
   // XPT — apenas total do dia, sem abertura por ciclo
-  const isXPT = h => h === 'XPT';
   rows += row('DS — XPT (total dia)', true,
-    rs => computeDS(rs, isXPT, null), clsDS, pctMon, false);
+    rs => computeDS(rs, isXPTHub, null), clsDS, pctMon, false);
 
   // ────── 2. DRIVER ASSIGNMENT ──────
-  // Apenas AM1, PM1 e SD (AM0 não aplica)
+  // Apenas AM1, PM1 e SD (AM0 não aplica) — métrica específica de Envios Extra/SVC
   rows += sectionHeader('Driver assignment (Envios Extra · somente SVC)');
   rows += row('Total dia', true,
     rs => computeDriverAss(rs, null), clsDriverAss, pctMon, false);
@@ -2909,17 +2916,22 @@ function renderMonTable() {
 
   // ────── 3. PACOTES DESCONTEINERIZADOS ──────
   rows += sectionHeader('Pacotes desconteinerizados (qtd)');
-  rows += row('Total dia', true,
-    rs => computeDescon(rs, null), null, intMon, false);
+  // SVC: total + por ciclo
+  rows += row('Descon — SVC (total dia)', true,
+    rs => computeDescon(rs, null, isSVCHub), null, intMon, false);
   for (const c of MON_CYCLES) {
-    rows += row('· ' + c, false,
-      rs => computeDescon(rs, c), null, intMon, true);
+    rows += row('SVC · ' + c, false,
+      rs => computeDescon(rs, c, isSVCHub), null, intMon, true);
   }
-  // SD3 antes de SD2 — só aparece em SFC2 (SD3) e SFC2/SFC1·MSP5/MSP7 (SD2)
-  rows += row('· SD3', false,
-    rs => computeDescon(rs, 'SD3'), null, intMon, true, sd3Cols);
-  rows += row('· SD2', false,
-    rs => computeDescon(rs, 'SD2'), null, intMon, true, sd2Cols);
+  rows += row('SVC · SD3', false,
+    rs => computeDescon(rs, 'SD3', isSVCHub), null, intMon, true, sd3Cols);
+  rows += row('SVC · SD2', false,
+    rs => computeDescon(rs, 'SD2', isSVCHub), null, intMon, true, sd2Cols);
+  // NEX+DC e XPT
+  rows += row('Descon — NEX + DC (total dia)', true,
+    rs => computeDescon(rs, null, isNexDcHub), null, intMon, false);
+  rows += row('Descon — XPT (total dia)', true,
+    rs => computeDescon(rs, null, isXPTHub), null, intMon, false);
 
   // ────── 4. NOT USED PAGO ──────
   rows += sectionHeader('Not Used pago (R$)');
